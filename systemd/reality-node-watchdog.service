@@ -1,0 +1,9 @@
+[Unit]
+Description=Reality Node Health Watchdog
+After=reality-node.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/reality-node-watchdog.sh
+StandardOutput=journal
+StandardError=journal

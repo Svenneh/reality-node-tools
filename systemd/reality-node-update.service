@@ -1,0 +1,14 @@
+[Unit]
+Description=Reality Node JAR Update
+Before=reality-node.service
+Wants=reality-node.service
+
+[Service]
+Type=oneshot
+ExecStart=/root/reality-node/update-jar.sh
+RemainAfterExit=no
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=reality-node.service

@@ -1,0 +1,8 @@
+[Unit]
+Description=Reality Node Log Pruner
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/reality-log-prune.sh
+StandardOutput=journal
+StandardError=journal

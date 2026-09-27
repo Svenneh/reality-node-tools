@@ -1,0 +1,14 @@
+[Unit]
+Description=Reality Node Auto-Rejoin
+After=reality-node.service
+Wants=reality-node.service
+
+[Service]
+Type=oneshot
+ExecStart=/root/reality-node/auto-rejoin.sh
+RemainAfterExit=no
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

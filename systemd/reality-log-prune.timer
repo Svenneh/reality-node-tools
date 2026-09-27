@@ -1,0 +1,11 @@
+[Unit]
+Description=Reality Node Log Pruner (daily)
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=1d
+AccuracySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

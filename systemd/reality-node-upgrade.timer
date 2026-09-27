@@ -1,0 +1,11 @@
+[Unit]
+Description=Reality Node Auto-Upgrade (hourly)
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=1h
+AccuracySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
