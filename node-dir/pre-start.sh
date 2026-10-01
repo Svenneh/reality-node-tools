@@ -9,6 +9,9 @@
 NODE_DIR="/root/reality-node"
 KEEP=10
 CHECK="/usr/local/bin/reality-genesis-check.sh"
+# Same marker and log tag as the watchdog, so monitoring that follows the watchdog
+# also sees a wipe that happens here.
+WIPE_FILE="/var/lib/reality-watchdog/last_wipe"
 
 prune_backups() {
     mapfile -t OLD < <(ls -dt "${NODE_DIR}"/data.bak.* 2>/dev/null | tail -n +$(( KEEP + 1 )))
@@ -38,6 +41,9 @@ case "$RC" in
         BACKUP_NAME="${NODE_DIR}/data.bak.$(date +%Y%m%d-%H%M%S)"
         mv "${NODE_DIR}/data" "$BACKUP_NAME"
         echo "[pre-start] Genesis restart detected – data/ set aside as ${BACKUP_NAME}; node will resync from the new genesis."
+        mkdir -p "$(dirname "$WIPE_FILE")"
+        date +%s > "$WIPE_FILE"
+        logger -t reality-watchdog "WIPE: network restarted from a new genesis (at node start) — data/ set aside as ${BACKUP_NAME}"
         ;;
     0)
         echo "[pre-start] Genesis matches the network – keeping data/ (history preserved, no resync)."

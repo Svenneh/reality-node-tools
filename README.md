@@ -49,7 +49,7 @@ journalctl -t reality-genesis-check      # genesis comparisons
 journalctl -t reality-updater            # upgrades
 ```
 
-Watchdog recoveries are logged as `RESTART: <reason> — … data/ kept` or, only on a confirmed genesis restart, `WIPE: <reason> — … removing data/`. A 2-hour cooldown sits between recoveries.
+Watchdog recoveries are logged as `RESTART: <reason> — … data/ kept` or, only on a confirmed genesis restart, `WIPE: <reason> — … removing data/`. A 2-hour cooldown sits between recoveries. When `pre-start.sh` or the upgrader discards `data/` after a genesis restart, it also logs a `WIPE:` line under `reality-watchdog` and updates `last_wipe`, so `journalctl -t reality-watchdog` shows every wipe, wherever it happened.
 
 State lives in `/var/lib/reality-watchdog/`:
 - `last_recovery`: time of the last recovery (restart or wipe). Drives the cooldown.

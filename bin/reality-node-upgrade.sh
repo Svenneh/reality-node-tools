@@ -156,6 +156,10 @@ case "$GENESIS_RC" in
     if [[ -d "$NODE_DIR/data" ]]; then
       rm -rf "$NODE_DIR/data"
       log "UPDATE: genesis restart detected -> purged data/ directory"
+      # Same marker and log tag as the watchdog, so monitoring sees this wipe too
+      mkdir -p /var/lib/reality-watchdog
+      date +%s > /var/lib/reality-watchdog/last_wipe
+      logger -t reality-watchdog "WIPE: network restarted from a new genesis (upgrade to $LATEST_TAG) — data/ deleted"
     fi
     if [[ -d "$NODE_DIR/logs" ]]; then
       rm -rf "$NODE_DIR/logs"
