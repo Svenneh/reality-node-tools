@@ -17,6 +17,8 @@ SESSIONSTARTED_MAX_SECONDS=600
 WAITINGFOR_MAX_SECONDS=600
 WAITINGFOR_WIPE_SECONDS=21600  # 6h stuck in WaitingFor* → escalate past rejoin
 SMART_JOIN_POLL_SECONDS=60
+STARTUP_GRACE_SECONDS=2700   # 45 min: API may be down while stored snapshots are replayed
+STARTUP_MAX_SECONDS=7200     # 2h: past the grace, keep waiting only while app.log is still being written
 
 NODE_DIR="/root/reality-node"
 STATE_FILE="/var/lib/reality-watchdog/state.json"
@@ -36,10 +38,42 @@ now_epoch() { date +%s; }
 
 mkdir -p "$(dirname "$STATE_FILE")"
 
+# Seconds since the node's main process started (0 if it is not running).
+# Uses the monotonic clock, so it is independent of timezone/date parsing, and
+# ExecMainStart rather than ActiveEnter so an ExecStartPost still running counts too.
+node_uptime() {
+  local start_us now_s
+  start_us="$(systemctl show reality-node -p ExecMainStartTimestampMonotonic --value 2>/dev/null || echo 0)"
+  [[ "$start_us" =~ ^[0-9]+$ ]] && (( start_us > 0 )) || { echo 0; return; }
+  now_s="$(cut -d. -f1 /proc/uptime)"
+  echo $(( now_s - start_us / 1000000 ))
+}
+
 # --- Fetch node info ---
-INFO="$(curl -sf "$NODE_INFO_URL" || true)"
+INFO="$(curl -sf --max-time 10 "$NODE_INFO_URL" || true)"
 if [[ -z "$INFO" ]]; then
-  log "node/info unreachable → restarting reality-node"
+  if ! systemctl is-active --quiet reality-node && [[ "$(systemctl show reality-node -p ActiveState --value)" != "activating" ]]; then
+    log "node/info unreachable and reality-node not running → starting reality-node"
+    systemctl start reality-node
+    exit 0
+  fi
+
+  # With data/ kept, the node replays every stored snapshot before it opens the API.
+  # With thousands of snapshots on disk that takes well over 15 minutes, so restarting
+  # on the first unreachable check kills every startup and the node never comes up.
+  UPTIME="$(node_uptime)"
+  if (( UPTIME < STARTUP_GRACE_SECONDS )); then
+    log "node/info unreachable, node started ${UPTIME}s ago — still starting up (grace ${STARTUP_GRACE_SECONDS}s)"
+    exit 0
+  fi
+  APP_LOG="$NODE_DIR/logs/app.log"
+  if (( UPTIME < STARTUP_MAX_SECONDS )) && [[ -f "$APP_LOG" ]] \
+     && (( $(now_epoch) - $(stat -c %Y "$APP_LOG") < 120 )); then
+    log "node/info unreachable, node started ${UPTIME}s ago but still logging — assuming slow startup (max ${STARTUP_MAX_SECONDS}s)"
+    exit 0
+  fi
+
+  log "node/info unreachable for ${UPTIME}s since start → restarting reality-node"
   systemctl restart reality-node
   exit 0
 fi

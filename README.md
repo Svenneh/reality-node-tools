@@ -8,13 +8,14 @@ The main rule: **chain data is never deleted unless the network has actually res
 
 | File | Runs | What it does |
 |---|---|---|
-| `bin/reality-node-watchdog.sh` | every 15 min | Checks node state and recovers: restart when unreachable/offline, smart rejoin via a `Ready` validator, restart when the ordinal is stuck for 1h while `Ready`, when `Observing` lasts 2h (unless >25% of the network is also Observing), or when a `WaitingFor*` state lasts 6h |
+| `bin/reality-node-watchdog.sh` | every 15 min | Checks node state and recovers: restart when unreachable/offline (after a 45 min startup grace, extended up to 2h while the node is still logging, since a restart with `data/` kept replays every stored snapshot before the API opens), smart rejoin via a `Ready` validator, restart when the ordinal is stuck for 1h while `Ready`, when `Observing` lasts 2h (unless >25% of the network is also Observing), or when a `WaitingFor*` state lasts 6h |
 | `bin/reality-genesis-check.sh` | called by the others | Compares the local genesis snapshot with the validators. Exit `0` = match (keep data), `1` = network restarted from a new genesis (purge), `2` = undetermined (keep data) |
 | `bin/reality-node-upgrade.sh` | hourly | Follows the `latest` GitHub release (including rollbacks), archives the old JARs, backs up the keystore and rejoins after the upgrade |
 | `bin/reality-log-prune.sh` | daily | The node never removes its rotated logs (~2.4 GB/day). Deletes `json_logs` older than 7 days and archives older than 30 days |
 | `node-dir/update-jar.sh` | before node start | Points `reality-core-current.jar` at the current core JAR |
 | `node-dir/auto-rejoin.sh` | at boot | Waits for `ReadyToJoin`, then joins via the genesis node or a validator |
 | `node-dir/pre-start.sh` | optional, before node start | Sets `data/` aside only on a genesis restart and keeps the last 10 backups |
+| `needrestart/reality-node.conf` | | Stops apt/needrestart from restarting the node after a JDK or library update |
 | `systemd/*` | | Services and timers for the above |
 
 ## Requirements

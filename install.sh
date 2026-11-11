@@ -24,6 +24,9 @@ install -m 755 "$SRC"/bin/*.sh /usr/local/bin/
 install -m 755 "$SRC"/node-dir/*.sh "$NODE_DIR"/
 install -m 644 "$SRC"/systemd/* /etc/systemd/system/
 mkdir -p /var/lib/reality-watchdog /var/lib/reality-updater
+if [[ -d /etc/needrestart/conf.d ]]; then
+  install -m 644 "$SRC"/needrestart/reality-node.conf /etc/needrestart/conf.d/
+fi
 
 systemctl daemon-reload
 systemctl enable reality-node-update.service reality-node-autojoin.service
