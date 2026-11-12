@@ -18,7 +18,8 @@ WAITINGFOR_MAX_SECONDS=600
 WAITINGFOR_WIPE_SECONDS=21600  # 6h stuck in WaitingFor* → escalate past rejoin
 SMART_JOIN_POLL_SECONDS=60
 STARTUP_GRACE_SECONDS=2700   # 45 min: API may be down while stored snapshots are replayed
-STARTUP_MAX_SECONDS=7200     # 2h: past the grace, keep waiting only while app.log is still being written
+STARTUP_MAX_SECONDS=21600    # 6h: past the grace, keep waiting only while app.log is still being written
+                             # (replay from the network's last full snapshot took 45 min-2h+ in Nov 2026 and grows)
 
 NODE_DIR="/root/reality-node"
 STATE_FILE="/var/lib/reality-watchdog/state.json"
@@ -249,7 +250,15 @@ check_ordinal_stuck() {
   else
     ORD_STUCK_DUR=$(( NOW - ORD_SINCE ))
     if (( ORD_STUCK_DUR > ORDINAL_STUCK_SECONDS )); then
-      do_full_wipe "ordinal stuck at $CURRENT_ORD for ${ORD_STUCK_DUR}s while Ready"
+      # A restart costs hours of snapshot replay, so only restart when the network has
+      # actually moved past us. If the bootstrap validator reports the same (or a lower)
+      # ordinal, or cannot be asked, the whole network is stalled and a restart won't help.
+      NET_ORD="$(curl -sf --max-time 5 "http://$BOOTSTRAP_IP:9000/net/$WALLET/balance" 2>/dev/null | jq -r '.ordinal // empty' 2>/dev/null || true)"
+      if [[ ! "$NET_ORD" =~ ^[0-9]+$ ]] || (( NET_ORD <= CURRENT_ORD + 1 )); then
+        log "ordinal: $CURRENT_ORD unchanged for ${ORD_STUCK_DUR}s, but network is at ${NET_ORD:-unknown} — not restarting"
+        return
+      fi
+      do_full_wipe "ordinal stuck at $CURRENT_ORD for ${ORD_STUCK_DUR}s while Ready (network at $NET_ORD)"
     else
       log "ordinal: $CURRENT_ORD unchanged for ${ORD_STUCK_DUR}s (tolerance: ${ORDINAL_STUCK_SECONDS}s)"
     fi
