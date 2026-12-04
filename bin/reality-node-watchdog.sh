@@ -39,6 +39,26 @@ now_epoch() { date +%s; }
 
 mkdir -p "$(dirname "$STATE_FILE")"
 
+# Since 0.45.0 the network removes validators that did not vote at a finalized checkpoint
+# (release PR #328). The node logs it as "Local validator <id> was removed for inactivity
+# at finalized snapshot <ordinal>". Record each new occurrence in REMOVAL_FILE, which the
+# dashboard reporter forwards for a Telegram alert. Runs every cycle, whatever the state.
+REMOVAL_FILE="/var/lib/reality-watchdog/last_removal.json"
+check_inactivity_removal() {
+  local app_log="$NODE_DIR/logs/app.log" line key ordinal prev_key
+  [[ -f "$app_log" ]] || return 0
+  line="$(grep -a "was removed for inactivity at finalized snapshot" "$app_log" 2>/dev/null | tail -n 1 || true)"
+  [[ -n "$line" ]] || return 0
+  ordinal="$(echo "$line" | grep -oE 'finalized snapshot [0-9]+' | grep -oE '[0-9]+$' || echo 0)"
+  key="${line:0:23}|${ordinal}"   # log timestamp + ordinal identifies one removal
+  prev_key="$(jq -r '.key // ""' "$REMOVAL_FILE" 2>/dev/null || true)"
+  [[ "$key" == "$prev_key" ]] && return 0
+  jq -n --arg key "$key" --argjson ordinal "${ordinal:-0}" --argjson ts "$(now_epoch)" \
+    '{key: $key, ordinal: $ordinal, ts: $ts}' > "${REMOVAL_FILE}.tmp" && mv -f "${REMOVAL_FILE}.tmp" "$REMOVAL_FILE"
+  log "REMOVED: validator removed from the membership for inactivity at finalized snapshot ${ordinal}"
+}
+check_inactivity_removal || true
+
 # Seconds since the node's main process started (0 if it is not running).
 # Uses the monotonic clock, so it is independent of timezone/date parsing, and
 # ExecMainStart rather than ActiveEnter so an ExecStartPost still running counts too.
