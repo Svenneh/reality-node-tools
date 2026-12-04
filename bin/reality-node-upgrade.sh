@@ -2,7 +2,32 @@
 set -euo pipefail
 
 LOG_TAG="reality-updater"
-log(){ logger -t "$LOG_TAG" "$1"; }
+log(){
+  logger -t "$LOG_TAG" "$1"
+  [[ "$1" == ERROR:* ]] && record_error "$1"
+  return 0
+}
+
+# Failure state for the dashboard reporter (reality-node-report.sh), which raises a
+# Telegram alert when the same run keeps failing. Cleared by every successful run.
+ERROR_FILE="/var/lib/reality-updater/error.json"
+record_error(){
+  local since=0 count=0
+  if [[ -f "$ERROR_FILE" ]]; then
+    since="$(jq -r '.since // 0' "$ERROR_FILE" 2>/dev/null || echo 0)"
+    count="$(jq -r '.count // 0' "$ERROR_FILE" 2>/dev/null || echo 0)"
+  fi
+  [[ "$since" =~ ^[0-9]+$ && "$since" -gt 0 ]] || since="$(date +%s)"
+  [[ "$count" =~ ^[0-9]+$ ]] || count=0
+  jq -n --arg msg "${1#ERROR: }" --argjson since "$since" --argjson count "$((count + 1))" \
+    '{msg: $msg, since: $since, count: $count}' > "${ERROR_FILE}.tmp" 2>/dev/null \
+    && mv -f "${ERROR_FILE}.tmp" "$ERROR_FILE"
+}
+clear_error(){ rm -f "$ERROR_FILE"; }
+
+# Under set -e a failing command (e.g. a curl download) would end the run without a
+# log line; record it so the failure still reaches the dashboard.
+trap 'rc=$?; log "ERROR: unexpected failure (exit $rc) at line $LINENO: $BASH_COMMAND"' ERR
 
 NODE_DIR="/root/reality-node"
 KEYSTORE="${NODE_DIR}/node.p12"
@@ -29,6 +54,7 @@ fi
 PRERELEASE="$(echo "$JSON" | jq -r '.prerelease // false')"
 if [[ "$PRERELEASE" == "true" ]]; then
   log "INFO: latest release is prerelease ($LATEST_TAG) -> skipping"
+  clear_error
   exit 0
 fi
 
@@ -39,6 +65,7 @@ fi
 
 if [[ "$LATEST_TAG" == "$CURRENT_TAG" ]]; then
   log "OK: already on latest tag ($LATEST_TAG)"
+  clear_error
   exit 0
 fi
 
@@ -185,6 +212,7 @@ if systemctl is-active --quiet reality-node; then
   echo "$LATEST_TAG" > "$LAST_TAG_FILE"
   echo "$LATEST_TAG" > "${NODE_DIR}/.current-version"
   log "UPDATE: success, now on $LATEST_TAG"
+  clear_error
 
   # Auto cluster join after upgrade
   sleep 30
