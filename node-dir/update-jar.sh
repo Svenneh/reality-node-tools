@@ -21,7 +21,7 @@ RELEASE=$(curl -sf --connect-timeout 10 --max-time 30 \
     exit 0
 }
 
-JAR_URL=$(echo "$RELEASE" | grep -o '"browser_download_url": *"[^"]*reality-core-assembly[^"]*\.jar"' \
+JAR_URL=$(echo "$RELEASE" | grep -oE '"browser_download_url": *"[^"]*reality-(core-assembly|l0-node)-[^"]*\.jar"' \
     | grep -o 'https://[^"]*' | head -1)
 JAR_NAME=$(basename "$JAR_URL")
 JAR_PATH="${NODE_DIR}/${JAR_NAME}"

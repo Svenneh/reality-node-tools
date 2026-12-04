@@ -42,12 +42,16 @@ if [[ "$LATEST_TAG" == "$CURRENT_TAG" ]]; then
   exit 0
 fi
 
-CORE_URL="$(echo "$JSON" | jq -r '.assets[]?.browser_download_url' | grep -E 'core-assembly.*\.jar$' | head -n 1 || true)"
-KEYTOOL_URL="$(echo "$JSON" | jq -r '.assets[]?.browser_download_url' | grep -E 'keytool-assembly.*\.jar$' | head -n 1 || true)"
-WALLET_URL="$(echo "$JSON" | jq -r '.assets[]?.browser_download_url' | grep -E 'wallet-assembly.*\.jar$' | head -n 1 || true)"
+# Asset names: up to 0.44.0 reality-{core,keytool,wallet}-assembly-X.jar; from 0.45.0
+# reality-l0-node-X.jar (same org.reality.Main / run-validator as core) and
+# reality-{keytool,wallet}-X.jar. combined-node is a different node type: never match it.
+ASSETS="$(echo "$JSON" | jq -r '.assets[]?.browser_download_url')"
+CORE_URL="$(echo "$ASSETS" | grep -E '/reality-(core-assembly|l0-node)-[^/]*\.jar$' | head -n 1 || true)"
+KEYTOOL_URL="$(echo "$ASSETS" | grep -E '/reality-keytool(-assembly)?-[^/]*\.jar$' | head -n 1 || true)"
+WALLET_URL="$(echo "$ASSETS" | grep -E '/reality-wallet(-assembly)?-[^/]*\.jar$' | head -n 1 || true)"
 
 if [[ -z "$CORE_URL" || -z "$KEYTOOL_URL" || -z "$WALLET_URL" ]]; then
-  log "ERROR: could not find all jar assets in release $LATEST_TAG"
+  log "ERROR: could not find all jar assets in release $LATEST_TAG (core=${CORE_URL:-none} keytool=${KEYTOOL_URL:-none} wallet=${WALLET_URL:-none})"
   exit 0
 fi
 
