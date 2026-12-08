@@ -59,6 +59,51 @@ check_inactivity_removal() {
 }
 check_inactivity_removal || true
 
+# A node whose stored chain sits on a fork logs "Fork detected at ordinal N, purging and
+# re-downloading" while joining, then goes Leaving -> Offline and closes its API, but the
+# JVM keeps running. The purge does not reach disk: after a restart it restores the same
+# ordinal and forks again, so restarting alone loops forever (vps5-node2, 2026-12-08).
+# When the current run shows that fork followed by Offline, set data/ aside (pre-start
+# prunes data.bak.* to the newest 10) and restart for a clean download. Rate-limited, so a
+# fork that comes back right after a fresh download falls back to the normal handling.
+FORK_FILE="/var/lib/reality-watchdog/last_fork_wipe"
+FORK_WIPE_COOLDOWN_SECONDS=7200
+check_fork_offline() {
+  local app_log="$NODE_DIR/logs/app.log" start run fork last prev now bak
+  [[ -f "$app_log" && -d "$NODE_DIR/data" ]] || return 1
+  start="$(grep -an 'RealityBootstrap.*App version:' "$app_log" | tail -n 1 | cut -d: -f1 || true)"
+  [[ -n "$start" ]] || return 1
+  run="$(tail -n +"$start" "$app_log" | grep -aoE 'Fork detected at ordinal [0-9]+|Node state changed to=[A-Za-z]+' || true)"
+  fork="$(grep -oE 'Fork detected at ordinal [0-9]+' <<<"$run" | tail -n 1 | grep -oE '[0-9]+$' || true)"
+  [[ -n "$fork" ]] || return 1
+  last="$(grep -oE 'changed to=[A-Za-z]+' <<<"$run" | tail -n 1 || true)"
+  [[ "$last" == "changed to=Offline" ]] || return 1
+
+  now="$(now_epoch)"
+  prev="$(cat "$FORK_FILE" 2>/dev/null || echo 0)"
+  if (( now - prev < FORK_WIPE_COOLDOWN_SECONDS )); then
+    log "fork at ordinal $fork and Offline, but data/ was set aside $(( now - prev ))s ago (cooldown ${FORK_WIPE_COOLDOWN_SECONDS}s) — normal handling"
+    return 1
+  fi
+
+  bak="data.bak.$(date +%Y%m%d-%H%M%S)-fork$fork"
+  log "WIPE: stored chain forked at ordinal $fork and the node went Offline — moving data/ to $bak and restarting"
+  systemctl stop reality-node 2>/dev/null || true
+  for _ in $(seq 1 30); do systemctl is-active --quiet reality-node 2>/dev/null || break; sleep 1; done
+  if systemctl is-active --quiet reality-node 2>/dev/null; then
+    systemctl kill -s KILL reality-node 2>/dev/null || true
+    sleep 2
+  fi
+  mv "$NODE_DIR/data" "$NODE_DIR/$bak"
+  rm -f "$ORDINAL_FILE" 2>/dev/null
+  echo "$now" > "$FORK_FILE"
+  echo "$now" > "$WIPE_FILE"
+  echo "$now" > "$RECOVERY_FILE"
+  systemctl start reality-node
+  log "WIPE: complete"
+  return 0
+}
+
 # Seconds since the node's main process started (0 if it is not running).
 # Uses the monotonic clock, so it is independent of timezone/date parsing, and
 # ExecMainStart rather than ActiveEnter so an ExecStartPost still running counts too.
@@ -78,6 +123,8 @@ if [[ -z "$INFO" ]]; then
     systemctl start reality-node
     exit 0
   fi
+
+  check_fork_offline && exit 0
 
   # With data/ kept, the node replays every stored snapshot before it opens the API.
   # With thousands of snapshots on disk that takes well over 15 minutes, so restarting
@@ -391,6 +438,7 @@ case "$STATE" in
     ;;
 
   Offline)
+    check_fork_offline && exit 0
     log "state=Offline → restart"
     systemctl restart reality-node
     exit 0
